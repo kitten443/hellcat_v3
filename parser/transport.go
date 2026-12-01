@@ -33,11 +33,12 @@ type streamParams struct {
 	SpiderX       string
 	Mldsa65Verify string
 	FinalMask     json.RawMessage
+	Xdrive        *XdriveConfig
 }
 
 func streamParamsFromQuery(q url.Values) streamParams {
 	security := strings.ToLower(queryValue(q, "security"))
-	network := queryValue(q, "type", "network")
+	network := queryValue(q, "type", "network", "method")
 
 	var extra json.RawMessage
 	// A malformed extra value is returned by buildStreamSettings through the
@@ -72,10 +73,24 @@ func streamParamsFromQuery(q url.Values) streamParams {
 	}
 }
 
+// rejectVLESSOnlyTransport keeps XDRIVE and MASQUE from leaking into VMess or
+// Trojan configs, where Xray refuses to load them.
+func rejectVLESSOnlyTransport(network, protocol string) error {
+	switch normalizeNetwork(network) {
+	case "xdrive":
+		return fmt.Errorf("%s: XDRIVE is a VLESS-only transport", protocol)
+	case "masque":
+		return fmt.Errorf("%s: MASQUE is a separate protocol; use a masque:// link", protocol)
+	}
+	return nil
+}
+
 func buildStreamSettings(p streamParams, address string) (*StreamSetting, error) {
 	network := normalizeNetwork(p.Network)
 	switch network {
-	case "tcp", "ws", "grpc", "xhttp", "httpupgrade", "kcp":
+	case "tcp", "ws", "grpc", "xhttp", "httpupgrade", "kcp", "xdrive":
+	case "masque":
+		return nil, fmt.Errorf("MASQUE is a separate protocol, not a VLESS transport; use a masque:// link")
 	case "http":
 		return nil, fmt.Errorf("HTTP/2 transport (type=http) was removed in Xray 26; use type=xhttp")
 	case "quic":
@@ -99,6 +114,12 @@ func buildStreamSettings(p streamParams, address string) (*StreamSetting, error)
 		Network:   network,
 		Security:  security,
 		SocketOpt: defaultSocketOpt(),
+	}
+	if network == "xdrive" {
+		stream.Method = "xdrive"
+		if security != "none" && security != "tls" {
+			return nil, fmt.Errorf("XDRIVE supports only none or tls security")
+		}
 	}
 
 	switch network {
@@ -174,6 +195,11 @@ func buildStreamSettings(p streamParams, address string) (*StreamSetting, error)
 		// Modern Xray uses the default mKCP parameters. Seed/headerType are
 		// no longer exposed by the current config builder, so they are
 		// intentionally ignored here.
+	case "xdrive":
+		if p.Xdrive == nil {
+			return nil, fmt.Errorf("XDRIVE settings are missing")
+		}
+		stream.XdriveSettings = p.Xdrive
 	}
 
 	if len(p.FinalMask) > 0 {

@@ -32,10 +32,12 @@ func Parse(rawURL string) (*OutboundConfig, error) {
 		return ParseTrojan(rawURL)
 	case strings.HasPrefix(lower, "hysteria2://"), strings.HasPrefix(lower, "hy2://"):
 		return ParseHy2(rawURL)
+	case strings.HasPrefix(lower, "masque://"):
+		return ParseMasque(rawURL)
 	case strings.HasPrefix(lower, "tuic://"):
 		return ParseTuic(rawURL)
 	}
-	return nil, fmt.Errorf("unsupported scheme (expected vless, vmess, ss, trojan, hysteria2 or hy2)")
+	return nil, fmt.Errorf("unsupported scheme (expected vless, vmess, ss, trojan, hysteria2, hy2 or masque)")
 }
 
 // queryValue returns the first non-empty value among the given keys.
@@ -155,6 +157,10 @@ func normalizeNetwork(raw string) string {
 		return "httpupgrade"
 	case "kcp", "mkcp":
 		return "kcp"
+	case "xdrive":
+		return "xdrive"
+	case "masque":
+		return "masque"
 	case "http", "h2", "h3":
 		return "http"
 	case "quic":

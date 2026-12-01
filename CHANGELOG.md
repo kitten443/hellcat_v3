@@ -3,6 +3,60 @@
 Все заметные изменения проекта HellCat v3 (форк kitten443).
 Формат основан на [Keep a Changelog](https://keepachangelog.com/ru/1.1.0/).
 
+## [3.2.1] — 2026-12-01
+
+Транспортный релиз: добавлены XDRIVE для VLESS и MASQUE (CONNECT-IP).
+Остальное поведение соответствует 3.1.1; существующие ссылки и флаги не
+меняются.
+
+### Добавлено
+
+- VLESS + XDRIVE: поток передаётся файлами в общем хранилище (Google Drive,
+  локальная папка, S3 или HTTP API по шаблону). Парсер проверяет обязательный
+  VLESS Encryption, запрещает `flow`, заполняет `xdriveSettings` и включает
+  Mux.Cool с concurrency 128, без которого Xray не принимает XDRIVE.
+- Параметры XDRIVE-ссылок: `service`, `remoteFolder`, `secrets` (или несколько
+  `secret=`), `template`, `s3`, `xmux` и тайминги `segmentBytes`,
+  `flushIntervalMs`, `pollIntervalMs`, `maxPollIntervalMs`,
+  `sessionTtlSeconds`, `concurrency`, `eagerWindowMs`, `holeTimeoutMs`.
+- MASQUE: отдельный outbound Xray `masque` с TLS, HTTP Basic, своими
+  заголовками, `remoteDNS`, HTTP/3 или HTTP/2 через `alpn` и опциональным
+  Cloudflare WARP. Добавлена схема `masque://`.
+- Поддержка `method` как современного имени транспорта в ссылках VLESS, VMess
+  и Trojan (в JSON для новых транспортов пишутся и `method`, и `network`).
+- Явная диагностика: MASQUE нельзя использовать как транспорт VLESS, а XDRIVE
+  нельзя использовать с VMess/Trojan.
+
+### Изменено
+
+- `--url` и справка `--help` упоминают `masque`; примеры XDRIVE и MASQUE
+  добавлены в README.
+- Глубокое клонирование конфигов (`parser.Clone`) учитывает `xdriveSettings` и
+  `masqueSettings`, чтобы `--fakelogin` и перезапуски не делили срезы между
+  инстансами.
+- README (EN/RU) описывает форматы ссылок, ограничения и минимальные версии
+  Xray.
+
+### Совместимость
+
+- XDRIVE требует Xray 26.10.17+ и VLESS Encryption; официального формата
+  ссылок пока нет, используется расширение HellCat.
+- MASQUE требует сборку Xray 26.x с CONNECT-IP (проверено на 26.11.9), только
+  TLS и не поддерживает Mux.
+- Xray MASQUE inbound существует, но HellCat использует только outbound.
+
+### Проверено
+
+- `go build ./...`, `go vet ./...`, `make check`.
+- Генерация конфигов и `xray run -test` для XDRIVE (`google-drive`, `local`,
+  `s3`, `template`) и MASQUE (`alpn=h3`, `alpn=h2`) на Xray 26.11.9.
+- E2E с локальным Xray-сервером: XDRIVE `local` и MASQUE HTTP/3 (self-signed
+  сертификат + `pcs`) пропустили реальный HTTP-запрос через сгенерированный
+  клиентский конфиг.
+- Проверки ошибок: отсутствие или неверный VLESS Encryption, `flow` и REALITY
+  на XDRIVE, нехватка секретов, MASQUE без TLS, неверный `alpn`, конфликт
+  `warp` с логином/паролем, XDRIVE в VMess/Trojan.
+
 ## [3.1.1] — 2026-11-08
 
 Патч-релиз: репозиторий очищен от unit-тестов, которые не используются в

@@ -22,6 +22,10 @@ type MuxConfig struct {
 // StreamSetting mirrors the subset of Xray streamSettings that share links can
 // express.
 type StreamSetting struct {
+	// Method is the modern Xray transport field. It is emitted for transports
+	// introduced after Xray 26 (XDRIVE, MASQUE); Network is kept for
+	// compatibility, and Xray gives Method precedence when both are set.
+	Method              string                  `json:"method,omitempty"`
 	Network             string                  `json:"network"`
 	Security            string                  `json:"security"`
 	TlsSettings         *TlsConfig              `json:"tlsSettings,omitempty"`
@@ -32,6 +36,8 @@ type StreamSetting struct {
 	HttpUpgradeSettings *HttpUpgradeConfig      `json:"httpupgradeSettings,omitempty"`
 	TCPSettings         *TCPConfig              `json:"tcpSettings,omitempty"`
 	HysteriaSettings    *HysteriaStreamSettings `json:"hysteriaSettings,omitempty"`
+	XdriveSettings      *XdriveConfig           `json:"xdriveSettings,omitempty"`
+	MasqueSettings      *MasqueConfig           `json:"masqueSettings,omitempty"`
 	FinalMask           json.RawMessage         `json:"finalmask,omitempty"`
 	SocketOpt           SocketOpt               `json:"sockopt"`
 }
@@ -110,6 +116,53 @@ type HysteriaClientSettings struct {
 	Version int    `json:"version"`
 	Address string `json:"address"`
 	Port    int    `json:"port"`
+}
+
+// XdriveConfig is Xray's `streamSettings.xdriveSettings`. XDRIVE carries a
+// VLESS stream through files in shared storage instead of a direct connection.
+// Xray requires VLESS Encryption and an enabled Mux for outbound XDRIVE.
+type XdriveConfig struct {
+	Service           string          `json:"service,omitempty"`
+	RemoteFolder      string          `json:"remoteFolder,omitempty"`
+	Secrets           []string        `json:"secrets,omitempty"`
+	Template          json.RawMessage `json:"template,omitempty"`
+	S3                *XdriveS3Config `json:"s3,omitempty"`
+	SegmentBytes      uint32          `json:"segmentBytes,omitempty"`
+	FlushIntervalMs   uint32          `json:"flushIntervalMs,omitempty"`
+	PollIntervalMs    uint32          `json:"pollIntervalMs,omitempty"`
+	MaxPollIntervalMs uint32          `json:"maxPollIntervalMs,omitempty"`
+	SessionTTLSeconds uint32          `json:"sessionTtlSeconds,omitempty"`
+	Concurrency       uint32          `json:"concurrency,omitempty"`
+	EagerWindowMs     uint32          `json:"eagerWindowMs,omitempty"`
+	HoleTimeoutMs     uint32          `json:"holeTimeoutMs,omitempty"`
+	Xmux              json.RawMessage `json:"xmux,omitempty"`
+}
+
+// XdriveS3Config is Xray's `xdriveSettings.s3` object.
+type XdriveS3Config struct {
+	Endpoint  string `json:"endpoint"`
+	Region    string `json:"region"`
+	Bucket    string `json:"bucket"`
+	PathStyle *bool  `json:"pathStyle,omitempty"`
+}
+
+// MasqueConfig is Xray's `streamSettings.masqueSettings`. The inbound only
+// reads Path; the outbound also uses Host, User, Pass, Headers, Warp and Xmux.
+type MasqueConfig struct {
+	Host    string            `json:"host,omitempty"`
+	Path    string            `json:"path,omitempty"`
+	User    string            `json:"user,omitempty"`
+	Pass    string            `json:"pass,omitempty"`
+	Headers map[string]string `json:"headers,omitempty"`
+	Warp    json.RawMessage   `json:"warp,omitempty"`
+	Xmux    json.RawMessage   `json:"xmux,omitempty"`
+}
+
+// MasqueClientSettings is Xray's `settings` object for the MASQUE outbound.
+type MasqueClientSettings struct {
+	Address   string   `json:"address"`
+	Port      int      `json:"port"`
+	RemoteDNS []string `json:"remoteDNS,omitempty"`
 }
 
 type SocketOpt struct {

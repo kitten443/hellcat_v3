@@ -107,6 +107,9 @@ func parseVMessJSON(payload string) (*OutboundConfig, error) {
 		return nil, fmt.Errorf("VMess: UUID is missing")
 	}
 
+	if err := rejectVLESSOnlyTransport(v.Net, "VMess"); err != nil {
+		return nil, err
+	}
 	params := streamParams{
 		Network:       v.Net,
 		Security:      strings.ToLower(strings.TrimSpace(v.Tls)),
@@ -171,6 +174,9 @@ func parseVMessURI(rawURL string) (*OutboundConfig, error) {
 
 	q := u.Query()
 	params := streamParamsFromQuery(q)
+	if err := rejectVLESSOnlyTransport(params.Network, "VMess"); err != nil {
+		return nil, err
+	}
 	if params.Security == "" {
 		if tls := strings.ToLower(q.Get("tls")); tls == "tls" || tls == "1" || tls == "true" {
 			params.Security = "tls"

@@ -20,7 +20,7 @@ process tree, clean shutdown, systemd support and predictable resource use.
 ## How it works
 
 ```
- share links (vless/vmess/ss/trojan/hysteria2)
+ share links (vless/vmess/ss/trojan/hysteria2/masque)
                     │
                     ▼
             link parser (parser/)
@@ -49,11 +49,19 @@ process tree, clean shutdown, systemd support and predictable resource use.
 
 ## Features
 
-- **Protocols:** VLESS, VMess, Shadowsocks, Trojan, Hysteria 2.
+- **Protocols:** VLESS, VMess, Shadowsocks, Trojan, Hysteria 2, MASQUE
+  (CONNECT-IP).
 - **Transports:** TCP/RAW, WebSocket, gRPC, XHTTP (`xhttp`/`splithttp`),
-  HTTPUpgrade, mKCP.
+  HTTPUpgrade, mKCP, XDRIVE.
+- **XDRIVE:** a VLESS transport that carries the stream through shared storage
+  (Google Drive, a local folder, S3 or any HTTP storage API described by a
+  template). It requires VLESS Encryption and Mux.Cool; HellCat enables Mux
+  automatically.
+- **MASQUE:** the native Xray CONNECT-IP outbound over HTTP/3 or HTTP/2 with
+  TLS, HTTP Basic authentication, custom headers and optional Cloudflare WARP
+  keys.
 - **Security:** TLS and REALITY, including the modern `pcs`/`vcn` certificate
-  pinning parameters.
+  pinning parameters. MASQUE is TLS-only by design.
 - **VMess:** both the classic `vmess://<base64(JSON)>` payload and the newer
   `vmess://uuid@host:port?...` URI form.
 - **Shadowsocks:** SIP002 (base64 or plain userinfo) and legacy base64 links.
@@ -73,7 +81,7 @@ process tree, clean shutdown, systemd support and predictable resource use.
 |-----------|-------------|
 | OS | Linux (x86_64, arm64 and 32-bit ARM are handled by the installer) |
 | Go | 1.22 or newer (build only) |
-| Xray | current release (2026+ builds recommended; see [compatibility](#xray-compatibility)) |
+| Xray | current release (XDRIVE needs 26.10.17+, MASQUE needs a 26.x build with CONNECT-IP; tested with 26.11.9; see [compatibility](#xray-compatibility)) |
 | Privileges | none for a user-local install; root/sudo for `/usr/local` and systemd |
 
 The installer downloads Go and Xray if they are missing. You only need `curl`
@@ -160,16 +168,70 @@ See [CHANGELOG.md](CHANGELOG.md) for the full list of changes.
 
 | Scheme | Transports | Security | Notes |
 |--------|------------|----------|-------|
-| `vless://` | tcp/raw, ws, grpc, xhttp, httpupgrade, kcp | none, tls, reality | `flow=xtls-rprx-vision` only with tcp + tls/reality |
+| `vless://` | tcp/raw, ws, grpc, xhttp, httpupgrade, kcp, xdrive | none, tls, reality | `flow=xtls-rprx-vision` only with tcp + tls/reality; XDRIVE rejects `flow` |
 | `vmess://` | tcp, ws, grpc, xhttp, httpupgrade, kcp | none, tls, reality | base64 JSON and URI formats |
 | `ss://` | direct | — | AEAD and `2022-blake3-*` ciphers; SIP003 plugins are not supported |
 | `trojan://` | tcp, ws, grpc, xhttp, httpupgrade, kcp | tls (default), reality, none | password may contain `:` |
 | `hysteria2://`, `hy2://` | Hysteria 2 / QUIC | tls | maps to Xray `hysteria`; `obfs=salamander` supported on Xray 26+ |
+| `masque://` | masque (HTTP/3 or HTTP/2) | tls | separate CONNECT-IP protocol, not a VLESS transport; Mux is not supported |
 | `tuic://` | — | — | **not supported:** Xray-core has no TUIC outbound |
 
 Common share-link parameters are understood: `sni`, `host`, `path`,
 `serviceName`, `authority`, `mode`, `alpn`, `fp`, `allowInsecure`/`insecure`,
 `pcs`, `vcn`, `ech`, `pbk`, `sid`, `spx`, `pqv`, `fm`, and `extra` for XHTTP.
+XDRIVE and MASQUE use the additional parameters described below.
+
+### XDRIVE (VLESS)
+
+XDRIVE has no official share-link format yet, so HellCat defines a deterministic
+extension of the usual VLESS URI. The parameters mirror Xray's
+`streamSettings.xdriveSettings`:
+
+```bash
+hellcat --url 'vless://UUID@www.google.com:443?type=xdrive&security=tls&encryption=mlkem768x25519plus.native.0rtt.CLIENT_KEY&service=google-drive&remoteFolder=FOLDER_ID&secrets=CLIENT_ID,CLIENT_SECRET,REFRESH_TOKEN&sni=www.google.com&alpn=h2'
+```
+
+- `encryption` is required and must be the **client** value printed by
+  `xray vlessenc`; the server keeps the matching `decryption`. The parser
+  rejects `encryption=none`, an unsupported format and `flow`.
+- `service` is `google-drive` (default), `local`, `template` or `s3`.
+- `remoteFolder` is a Google Drive folder ID for `google-drive`, a filesystem
+  path for `local`, a prefix for `s3`, and a folder name for `template`.
+- Secrets: pass `secrets=A,B,C` or repeat `secret=`. The Google Drive order is
+  ClientID, ClientSecret, RefreshToken. S3 accepts AccessKeyID, SecretAccessKey
+  and an optional SessionToken.
+- `template` and `s3` take URL-encoded JSON objects; `...&s3=%7B%22endpoint%22%3A...%7D`.
+- Optional tuning: `segmentBytes`, `flushIntervalMs`, `pollIntervalMs`,
+  `maxPollIntervalMs`, `sessionTtlSeconds`, `concurrency`, `eagerWindowMs`,
+  `holeTimeoutMs` and `xmux` (JSON object).
+- TLS is the default (`security=tls`); use `security=none` for a local folder.
+  `alpn=h2` is the safe default for Google Drive; `alpn=h3` switches to QUIC.
+- Mux is enabled automatically with concurrency 128, as Xray requires.
+
+### MASQUE (CONNECT-IP)
+
+MASQUE is a separate protocol with its own outbound and inbound in Xray-core,
+not a VLESS transport. HellCat generates the client (`outbound`) side:
+
+```bash
+hellcat --url 'masque://USER:PASS@example.com:443?alpn=h3&sni=example.com&remoteDNS=1.1.1.1,2606:4700:4700::1111'
+```
+
+- `alpn=h3` (default) uses QUIC; `alpn=h2` uses HTTP/2 over TCP where UDP is
+  blocked. Only `h2`/`h3` values are accepted.
+- `USER:PASS` is sent as HTTP Basic authentication; `host` overrides the
+  `:authority` value, `path` overrides the RFC 9484 URI template.
+- `headers` is a URL-encoded JSON object. `Host`, `Capsule-Protocol` and (when
+  Basic auth is set) `Authorization` are rejected, matching Xray.
+- `warp` is a URL-encoded JSON object with `privateKey`, `publicKey` and
+  `address`; it cannot be combined with `USER:PASS`.
+- `remoteDNS` selects the DNS servers used inside the tunnel (IP addresses
+  only). `pcs`, `vcn` and `ech` work as for other TLS links.
+- Mux is not supported by MASQUE and is never emitted.
+
+> An Xray MASQUE **inbound** exists as well (`protocol: "masque"` with the
+> `masque` transport and TLS). HellCat only needs the outbound, because it
+> routes the SOCKS traffic through the tunnel.
 
 ---
 
@@ -224,6 +286,20 @@ hellcat --list links.txt --stealth --threads 100 --inflight 2000 --cpu -1
 
 ```bash
 hellcat --list links.txt --fakelogin --duration 600
+```
+
+**XDRIVE over Google Drive**
+
+```bash
+hellcat --url 'vless://uuid@www.google.com:443?type=xdrive&security=tls&encryption=mlkem768x25519plus.native.0rtt.CLIENT_KEY&service=google-drive&remoteFolder=FOLDER_ID&secrets=CLIENT_ID,CLIENT_SECRET,REFRESH_TOKEN&sni=www.google.com&alpn=h2' \
+        --instances 4 --threads 64 --duration 300
+```
+
+**MASQUE tunnel**
+
+```bash
+hellcat --url 'masque://user:pass@example.com:443?alpn=h3&sni=example.com' \
+        --instances 10 --threads 200 --duration 300
 ```
 
 **Old Xray binary that still accepts `allowInsecure`**
@@ -317,6 +393,11 @@ HellCat targets current Xray-core and adapts to protocol changes:
   rejected.
 - **Hysteria 2** is provided by Xray's `hysteria` protocol. Salamander
   obfuscation needs Xray 26+'s `finalmask`; other obfs modes are rejected.
+- **XDRIVE** needs Xray 26.10.17+ and VLESS Encryption plus Mux.Cool. Xray
+  does not support `flow` on XDRIVE; HellCat rejects it and enables Mux with
+  concurrency 128.
+- **MASQUE** needs a 26.x Xray build with CONNECT-IP support and must use TLS.
+  It has no Mux support; `alpn=h2` selects HTTP/2, otherwise HTTP/3 is used.
 - **mKCP** defaults are used. Xray 26's config builder no longer exposes
   seed/header options, so those link parameters are ignored.
 - **TUIC** has no Xray outbound and is always rejected.
@@ -334,6 +415,10 @@ HellCat targets current Xray-core and adapts to protocol changes:
 | `vless without TLS or other encryption is prohibited` | Current Xray only allows `security=none` for private/loopback addresses. Use TLS/REALITY. |
 | `HTTP/2 transport ... removed` | Replace `type=http` with `type=xhttp` (or use an older Xray). |
 | `tuic:// is not supported` | Expected: convert the node to a supported protocol or run a sing-box based tool. |
+| `the xdrive transport needs VLESS "encryption"` | Add `encryption=...` from `xray vlessenc`; XDRIVE cannot use `encryption=none`. |
+| `the xdrive transport needs "mux" enabled` | Upgrade HellCat to 3.2.1+; it enables Mux for XDRIVE automatically. |
+| `MASQUE requires protocol masque, transport masque and TLS` | Use a `masque://` link; MASQUE is not a VLESS transport. |
+| `MASQUE: username and password must be set together` | Provide both parts of the userinfo or use `warp`. |
 | `too many open files` | Raise `LimitNOFILE`/`ulimit -n`; reduce `--inflight`. |
 | CPU is always near 100% | Lower `--cpu`, `--threads` or `--inflight`; check for many failing connections. |
 | Many errors, low throughput | Verify the proxy works outside HellCat, the target is reachable, and DNS works on the server. |
@@ -359,6 +444,8 @@ directories older than 24 hours are cleaned at startup.
 │   ├── shadowsocks.go      Shadowsocks
 │   ├── trojan.go           Trojan
 │   ├── hysteria.go         Hysteria 2 + TUIC diagnostics
+│   ├── xdrive.go           XDRIVE transport for VLESS
+│   ├── masque.go           MASQUE CONNECT-IP outbound
 │   └── clone.go            deep copy for per-instance configs
 ├── stressor/               Xray lifecycle, workers, CPU monitor, stats
 ├── deploy/                 systemd unit, env and link examples
@@ -380,6 +467,14 @@ make build
 ## Limitations
 
 - TUIC links are rejected (no Xray outbound).
+- XDRIVE and MASQUE are new Xray features: versions older than the minimums
+  listed above will reject the generated config.
+- XDRIVE has no official share-link format; the syntax above is specific to
+  HellCat. XDRIVE also has a high RTT by design (storage polling).
+- MASQUE `warp` keys are not generated by HellCat; provide an existing
+  Cloudflare WARP key pair.
+- Links with XDRIVE secrets or MASQUE credentials are sensitive. Store link
+  files with restrictive permissions.
 - Shadowsocks SIP003 plugins (`obfs-local`, `v2ray-plugin`, ...) are not
   supported.
 - Legacy `allowInsecure` is opt-in and only for old Xray binaries.

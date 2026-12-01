@@ -59,6 +59,7 @@ type XrayOutbound struct {
 }
 
 type StreamSettings struct {
+	Method              string                         `json:"method,omitempty"`
 	Network             string                         `json:"network,omitempty"`
 	Security            string                         `json:"security,omitempty"`
 	TLSSettings         *parser.TlsConfig              `json:"tlsSettings,omitempty"`
@@ -69,6 +70,8 @@ type StreamSettings struct {
 	HTTPUpgradeSettings *parser.HttpUpgradeConfig      `json:"httpupgradeSettings,omitempty"`
 	TCPSettings         *parser.TCPConfig              `json:"tcpSettings,omitempty"`
 	HysteriaSettings    *parser.HysteriaStreamSettings `json:"hysteriaSettings,omitempty"`
+	XdriveSettings      *parser.XdriveConfig           `json:"xdriveSettings,omitempty"`
+	MasqueSettings      *parser.MasqueConfig           `json:"masqueSettings,omitempty"`
 	FinalMask           json.RawMessage                `json:"finalmask,omitempty"`
 	SocketOpt           parser.SocketOpt               `json:"sockopt"`
 }
@@ -195,6 +198,7 @@ func toStreamSettings(stream *parser.StreamSetting, opts Options) *StreamSetting
 		return nil
 	}
 	out := &StreamSettings{
+		Method:              stream.Method,
 		Network:             stream.Network,
 		Security:            stream.Security,
 		RealitySettings:     stream.RealitySettings,
@@ -204,6 +208,8 @@ func toStreamSettings(stream *parser.StreamSetting, opts Options) *StreamSetting
 		HTTPUpgradeSettings: stream.HttpUpgradeSettings,
 		TCPSettings:         stream.TCPSettings,
 		HysteriaSettings:    stream.HysteriaSettings,
+		XdriveSettings:      stream.XdriveSettings,
+		MasqueSettings:      stream.MasqueSettings,
 		FinalMask:           stream.FinalMask,
 		SocketOpt:           stream.SocketOpt,
 	}

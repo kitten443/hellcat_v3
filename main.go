@@ -22,7 +22,7 @@ import (
 
 // version is overwritten at build time:
 //
-//	go build -ldflags "-X main.version=v3.1.0"
+//	go build -ldflags "-X main.version=v3.2.1"
 var version = "dev"
 
 const (
@@ -35,7 +35,7 @@ const (
 )
 
 func main() {
-	rawURL := flag.String("url", "", "Single proxy link (vless/vmess/ss/trojan/hysteria2)")
+	rawURL := flag.String("url", "", "Single proxy link (vless/vmess/ss/trojan/hysteria2/masque)")
 	listFile := flag.String("list", "", "File with one proxy link per line ('-' reads stdin)")
 	maxProxies := flag.Int("max-proxies", 0, "Maximum proxies to load (0 = 100000 hard limit)")
 	threadCount := flag.Int("threads", 200, "Total worker goroutines (distributed across instances)")
@@ -129,6 +129,8 @@ func usage() {
 	fmt.Fprintf(out, `
 Examples:
   hellcat --url 'vless://uuid@host:443?type=ws&security=tls#node'
+  hellcat --url 'vless://uuid@host:443?type=xdrive&encryption=mlkem768x25519plus.native.0rtt.KEY&service=google-drive&remoteFolder=ID&secrets=ID,SECRET,TOKEN'
+  hellcat --url 'masque://user:pass@host:443?alpn=h3'
   hellcat --list links.txt --threads 400 --instances 40 --duration 300
   cat links.txt | hellcat --list - --stealth --cpu -1
   hellcat --list links.txt --cpu 60 --inflight 20000 --legacy-insecure

@@ -37,6 +37,9 @@ func ParseTrojan(rawURL string) (*OutboundConfig, error) {
 
 	q := u.Query()
 	params := streamParamsFromQuery(q)
+	if err := rejectVLESSOnlyTransport(params.Network, "Trojan"); err != nil {
+		return nil, err
+	}
 	// Trojan defaults to TLS unless the link explicitly asks for something
 	// else (reality/none).
 	if params.Security == "" {

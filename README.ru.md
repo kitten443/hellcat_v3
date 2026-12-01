@@ -21,7 +21,7 @@ systemd-юнитом.
 ## Как это работает
 
 ```
- ссылки (vless/vmess/ss/trojan/hysteria2)
+ ссылки (vless/vmess/ss/trojan/hysteria2/masque)
                     │
                     ▼
             парсер ссылок (parser/)
@@ -50,10 +50,18 @@ systemd-юнитом.
 
 ## Возможности
 
-- **Протоколы:** VLESS, VMess, Shadowsocks, Trojan, Hysteria 2.
+- **Протоколы:** VLESS, VMess, Shadowsocks, Trojan, Hysteria 2, MASQUE
+  (CONNECT-IP).
 - **Транспорты:** TCP/RAW, WebSocket, gRPC, XHTTP (`xhttp`/`splithttp`),
-  HTTPUpgrade, mKCP.
+  HTTPUpgrade, mKCP, XDRIVE.
+- **XDRIVE:** транспорт VLESS, который передаёт поток файлами в общем
+  хранилище (Google Drive, локальная папка, S3 или HTTP API по шаблону). Требует
+  VLESS Encryption и Mux.Cool; HellCat включает Mux автоматически.
+- **MASQUE:** штатный Xray-outbound CONNECT-IP поверх HTTP/3 или HTTP/2 с TLS,
+  HTTP Basic-аутентификацией, своими заголовками и опциональными ключами
+  Cloudflare WARP.
 - **Безопасность:** TLS и REALITY, включая современные параметры `pcs`/`vcn`.
+  MASQUE работает только с TLS.
 - **VMess:** классический `vmess://<base64(JSON)>` и новый формат
   `vmess://uuid@host:port?...`.
 - **Shadowsocks:** SIP002 (base64 или открытый userinfo) и старый base64.
@@ -73,7 +81,7 @@ systemd-юнитом.
 |-----------|------------|
 | ОС | Linux (x86_64, arm64 и 32-битный ARM поддерживаются установщиком) |
 | Go | 1.22+ (только для сборки) |
-| Xray | актуальный релиз (рекомендуются сборки 2026+; см. [совместимость](#совместимость-с-xray)) |
+| Xray | актуальный релиз (XDRIVE — 26.10.17+, MASQUE — сборка 26.x с CONNECT-IP; проверено на 26.11.9; см. [совместимость](#совместимость-с-xray)) |
 | Права | не нужны для установки в домашний каталог; root/sudo — для `/usr/local` и systemd |
 
 Установщик сам скачает Go и Xray, если их нет. Для запуска нужны только
@@ -154,6 +162,8 @@ hellcat --list links.txt --duration 120 --target https://speed.cloudflare.com/__
   старые папки удаляются автоматически.
 - Новое: `--list -` (stdin), `--verbose`, `--legacy-insecure` и `--cpu -1`
   (отключить троттлинг).
+- В 3.2.1 добавлены транспорт XDRIVE для VLESS и отдельный протокол MASQUE.
+  Старые ссылки и флаги не изменились.
 
 ---
 
@@ -161,16 +171,71 @@ hellcat --list links.txt --duration 120 --target https://speed.cloudflare.com/__
 
 | Схема | Транспорты | Безопасность | Примечания |
 |-------|------------|--------------|------------|
-| `vless://` | tcp/raw, ws, grpc, xhttp, httpupgrade, kcp | none, tls, reality | `flow=xtls-rprx-vision` только с tcp + tls/reality |
+| `vless://` | tcp/raw, ws, grpc, xhttp, httpupgrade, kcp, xdrive | none, tls, reality | `flow=xtls-rprx-vision` только с tcp + tls/reality; XDRIVE не поддерживает `flow` |
 | `vmess://` | tcp, ws, grpc, xhttp, httpupgrade, kcp | none, tls, reality | base64 JSON и URI |
 | `ss://` | напрямую | — | AEAD и `2022-blake3-*`; SIP003-плагины не поддерживаются |
 | `trojan://` | tcp, ws, grpc, xhttp, httpupgrade, kcp | tls (по умолчанию), reality, none | пароль может содержать `:` |
 | `hysteria2://`, `hy2://` | Hysteria 2 / QUIC | tls | превращается в Xray `hysteria`; `obfs=salamander` — на Xray 26+ |
+| `masque://` | masque (HTTP/3 или HTTP/2) | tls | отдельный протокол CONNECT-IP, не транспорт VLESS; Mux не поддерживается |
 | `tuic://` | — | — | **не поддерживается:** в Xray-core нет TUIC-outbound |
 
 Понимаются общие параметры ссылок: `sni`, `host`, `path`, `serviceName`,
 `authority`, `mode`, `alpn`, `fp`, `allowInsecure`/`insecure`, `pcs`, `vcn`,
 `ech`, `pbk`, `sid`, `spx`, `pqv`, `fm` и `extra` для XHTTP.
+Для XDRIVE и MASQUE есть дополнительные параметры — ниже.
+
+### XDRIVE (VLESS)
+
+Официального формата ссылок для XDRIVE пока нет, поэтому HellCat использует
+детерминированное расширение обычного VLESS URI. Параметры повторяют
+`streamSettings.xdriveSettings` из Xray:
+
+```bash
+hellcat --url 'vless://UUID@www.google.com:443?type=xdrive&security=tls&encryption=mlkem768x25519plus.native.0rtt.CLIENT_KEY&service=google-drive&remoteFolder=FOLDER_ID&secrets=CLIENT_ID,CLIENT_SECRET,REFRESH_TOKEN&sni=www.google.com&alpn=h2'
+```
+
+- `encryption` обязателен и должен быть **клиентским** значением из
+  `xray vlessenc`; на сервере остаётся парный `decryption`. Парсер отклоняет
+  `encryption=none`, неизвестный формат и `flow`.
+- `service` — `google-drive` (по умолчанию), `local`, `template` или `s3`.
+- `remoteFolder` — ID папки Google Drive для `google-drive`, путь для `local`,
+  префикс для `s3` и имя папки для `template`.
+- Секреты: `secrets=A,B,C` или несколько параметров `secret=`. Для Google Drive
+  порядок — ClientID, ClientSecret, RefreshToken. Для S3 — AccessKeyID,
+  SecretAccessKey и необязательный SessionToken.
+- `template` и `s3` принимают URL-encoded JSON-объекты:
+  `...&s3=%7B%22endpoint%22%3A...%7D`.
+- Необязательная настройка: `segmentBytes`, `flushIntervalMs`,
+  `pollIntervalMs`, `maxPollIntervalMs`, `sessionTtlSeconds`, `concurrency`,
+  `eagerWindowMs`, `holeTimeoutMs` и `xmux` (JSON-объект).
+- По умолчанию используется `security=tls`; для локальной папки можно
+  `security=none`. `alpn=h2` — безопасный вариант для Google Drive,
+  `alpn=h3` переключает на QUIC.
+- Mux включается автоматически с concurrency 128 — этого требует Xray.
+
+### MASQUE (CONNECT-IP)
+
+MASQUE — отдельный протокол со своим outbound и inbound в Xray-core, а не
+транспорт VLESS. HellCat генерирует клиентскую (`outbound`) сторону:
+
+```bash
+hellcat --url 'masque://USER:PASS@example.com:443?alpn=h3&sni=example.com&remoteDNS=1.1.1.1,2606:4700:4700::1111'
+```
+
+- `alpn=h3` (по умолчанию) использует QUIC, `alpn=h2` — HTTP/2 поверх TCP, если
+  UDP заблокирован. Допускаются только `h2`/`h3`.
+- `USER:PASS` передаётся как HTTP Basic; `host` переопределяет `:authority`,
+  `path` — URI-шаблон RFC 9484.
+- `headers` — URL-encoded JSON-объект. `Host`, `Capsule-Protocol` и (при Basic)
+  `Authorization` отклоняются, как и в Xray.
+- `warp` — URL-encoded JSON-объект с `privateKey`, `publicKey` и `address`; его
+  нельзя сочетать с `USER:PASS`.
+- `remoteDNS` задаёт DNS-серверы внутри туннеля (только IP-адреса). `pcs`,
+  `vcn` и `ech` работают как в остальных TLS-ссылках.
+- Mux для MASQUE не поддерживается и не генерируется.
+
+> В Xray есть и MASQUE **inbound** (`protocol: "masque"` с транспортом `masque`
+> и TLS). HellCat нужен только outbound: он направляет трафик SOCKS в туннель.
 
 ---
 
@@ -219,6 +284,20 @@ hellcat --list links.txt --max-proxies 5000 --instances 50 --threads 500 --cpu 7
 
 ```bash
 hellcat --list links.txt --stealth --threads 100 --inflight 2000 --cpu -1
+```
+
+**XDRIVE через Google Drive**
+
+```bash
+hellcat --url 'vless://uuid@www.google.com:443?type=xdrive&security=tls&encryption=mlkem768x25519plus.native.0rtt.CLIENT_KEY&service=google-drive&remoteFolder=FOLDER_ID&secrets=CLIENT_ID,CLIENT_SECRET,REFRESH_TOKEN&sni=www.google.com&alpn=h2' \
+        --instances 4 --threads 64 --duration 300
+```
+
+**Туннель MASQUE**
+
+```bash
+hellcat --url 'masque://user:pass@example.com:443?alpn=h3&sni=example.com' \
+        --instances 10 --threads 200 --duration 300
 ```
 
 **Ротация учётных данных**
@@ -319,6 +398,11 @@ HellCat ориентируется на актуальный Xray-core и учи
 - **mKCP** работает с настройками по умолчанию. В Xray 26 конфигуратор больше
   не принимает seed/header, поэтому эти параметры ссылок игнорируются.
 - **TUIC** не имеет outbound в Xray и всегда отклоняется.
+- **XDRIVE** требует Xray 26.10.17+, VLESS Encryption и Mux.Cool. Xray не
+  поддерживает `flow` на XDRIVE; HellCat отклоняет его и включает Mux с
+  concurrency 128.
+- **MASQUE** требует сборку Xray 26.x с CONNECT-IP и обязательно TLS. Mux не
+  поддерживается; `alpn=h2` выбирает HTTP/2, иначе используется HTTP/3.
 
 ---
 
@@ -333,6 +417,10 @@ HellCat ориентируется на актуальный Xray-core и учи
 | `vless without TLS or other encryption is prohibited` | Актуальный Xray разрешает `security=none` только для приватных/loopback-адресов. Нужен TLS/REALITY. |
 | `HTTP/2 transport ... removed` | Замените `type=http` на `type=xhttp` (или используйте старый Xray). |
 | `tuic:// is not supported` | Ожидаемо: конвертируйте ноду или используйте инструмент на базе sing-box. |
+| `the xdrive transport needs VLESS "encryption"` | Добавьте `encryption=...` из `xray vlessenc`; XDRIVE не работает с `encryption=none`. |
+| `the xdrive transport needs "mux" enabled` | Обновите HellCat до 3.2.1+: он сам включает Mux для XDRIVE. |
+| `MASQUE requires protocol masque, transport masque and TLS` | Используйте ссылку `masque://`; MASQUE — не транспорт VLESS. |
+| `MASQUE: username and password must be set together` | Укажите и логин, и пароль в userinfo либо используйте `warp`. |
 | `too many open files` | Поднимите `LimitNOFILE`/`ulimit -n`; уменьшите `--inflight`. |
 | CPU постоянно около 100% | Уменьшите `--cpu`, `--threads` или `--inflight`; проверьте, нет ли массы ошибок. |
 | Много ошибок, низкая скорость | Проверьте прокси вне HellCat, доступность цели и DNS на сервере. |
@@ -358,6 +446,8 @@ HellCat ориентируется на актуальный Xray-core и учи
 │   ├── shadowsocks.go      Shadowsocks
 │   ├── trojan.go           Trojan
 │   ├── hysteria.go         Hysteria 2 + диагностика TUIC
+│   ├── xdrive.go           транспорт XDRIVE для VLESS
+│   ├── masque.go           outbound MASQUE CONNECT-IP
 │   └── clone.go            глубокая копия для конфигов инстансов
 ├── stressor/               жизненный цикл Xray, воркеры, CPU-монитор, статистика
 ├── deploy/                 systemd-юнит, примеры env и списка ссылок
@@ -379,6 +469,14 @@ make build
 ## Ограничения
 
 - Ссылки TUIC отклоняются (в Xray нет такого outbound).
+- XDRIVE и MASQUE — новые возможности Xray: сборки старше минимальных версий
+  выше отклонят сгенерированный конфиг.
+- Официального формата ссылок для XDRIVE нет; синтаксис выше специфичен для
+  HellCat. У XDRIVE также высокий RTT из-за опроса хранилища — это нормально.
+- HellCat не генерирует ключи для MASQUE `warp`; используйте существующую пару
+  ключей Cloudflare WARP.
+- Ссылки с секретами XDRIVE или учётными данными MASQUE чувствительны.
+  Ограничивайте права на файлы со ссылками.
 - Плагины Shadowsocks SIP003 (`obfs-local`, `v2ray-plugin`, ...) не
   поддерживаются.
 - Старый `allowInsecure` включается только флагом и только для старого Xray.

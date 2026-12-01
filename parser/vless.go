@@ -34,6 +34,12 @@ func ParseVLESS(rawURL string) (*OutboundConfig, error) {
 
 	q := u.Query()
 	params := streamParamsFromQuery(q)
+	switch normalizeNetwork(params.Network) {
+	case "xdrive":
+		return parseVLESSXdrive(q, params, host, port, uuid)
+	case "masque":
+		return nil, fmt.Errorf("VLESS: MASQUE is a separate protocol, not a VLESS transport; use a masque:// link")
+	}
 	if params.Security == "" {
 		params.Security = "none"
 	}

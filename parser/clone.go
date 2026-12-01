@@ -94,6 +94,33 @@ func cloneStream(stream *StreamSetting) *StreamSetting {
 		hysteria := *stream.HysteriaSettings
 		cp.HysteriaSettings = &hysteria
 	}
+	if stream.XdriveSettings != nil {
+		xdrive := *stream.XdriveSettings
+		xdrive.Secrets = append([]string(nil), stream.XdriveSettings.Secrets...)
+		xdrive.Template = append([]byte(nil), stream.XdriveSettings.Template...)
+		xdrive.Xmux = append([]byte(nil), stream.XdriveSettings.Xmux...)
+		if stream.XdriveSettings.S3 != nil {
+			s3 := *stream.XdriveSettings.S3
+			if stream.XdriveSettings.S3.PathStyle != nil {
+				pathStyle := *stream.XdriveSettings.S3.PathStyle
+				s3.PathStyle = &pathStyle
+			}
+			xdrive.S3 = &s3
+		}
+		cp.XdriveSettings = &xdrive
+	}
+	if stream.MasqueSettings != nil {
+		masque := *stream.MasqueSettings
+		if stream.MasqueSettings.Headers != nil {
+			masque.Headers = make(map[string]string, len(stream.MasqueSettings.Headers))
+			for key, value := range stream.MasqueSettings.Headers {
+				masque.Headers[key] = value
+			}
+		}
+		masque.Warp = append([]byte(nil), stream.MasqueSettings.Warp...)
+		masque.Xmux = append([]byte(nil), stream.MasqueSettings.Xmux...)
+		cp.MasqueSettings = &masque
+	}
 	cp.FinalMask = append([]byte(nil), stream.FinalMask...)
 	if stream.SocketOpt.HappyEyeballs != nil {
 		happy := *stream.SocketOpt.HappyEyeballs
