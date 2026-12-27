@@ -90,13 +90,11 @@ func ParseShadowsocks(rawURL string) (*OutboundConfig, error) {
 		return nil, fmt.Errorf("shadowsocks: empty password")
 	}
 
-	settings := ServerSettings{
-		Servers: []ServerEntry{{
-			Address:  host,
-			Port:     port,
-			Method:   method,
-			Password: password,
-		}},
+	settings := ShadowsocksSettings{
+		Address:  host,
+		Port:     port,
+		Method:   method,
+		Password: password,
 	}
 	return newOutbound("shadowsocks", settings, nil), nil
 }

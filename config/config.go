@@ -27,6 +27,11 @@ type Options struct {
 	// versions that still accept it. Current Xray releases reject the option,
 	// so it is off by default.
 	LegacyAllowInsecure bool
+
+	// LegacyMux emits the top-level "mux" object. Xray 26.11 and older use it;
+	// 26.12.22 ignores it and reads "settings.multiplex" instead. The stress
+	// runner sets this from the installed Xray version.
+	LegacyMux bool
 }
 
 type XrayConfig struct {
@@ -147,13 +152,18 @@ func GenerateWithPort(cfg *parser.OutboundConfig, port int, dir string, opts Opt
 		dir = os.TempDir()
 	}
 
+	settings := cfg.Settings
+	if !opts.LegacyMux && cfg.Mux.Enabled {
+		settings = withNativeMux(settings, cfg.Mux)
+	}
+
 	outbound := XrayOutbound{
 		Protocol:       cfg.Protocol,
 		Tag:            cfg.Tag,
-		Settings:       cfg.Settings,
+		Settings:       settings,
 		StreamSettings: toStreamSettings(cfg.StreamSetting, opts),
 	}
-	if cfg.Mux.Enabled {
+	if opts.LegacyMux && cfg.Mux.Enabled {
 		outbound.Mux = &MuxConfig{Enabled: true, Concurrency: cfg.Mux.Concurrency}
 	}
 
@@ -191,6 +201,35 @@ func GenerateWithPort(cfg *parser.OutboundConfig, port int, dir string, opts Opt
 		return "", nil, fmt.Errorf("close config: %w", err)
 	}
 	return name, cleanup, nil
+}
+
+// withNativeMux moves a legacy top-level mux into the flat outbound settings
+// where current Xray expects it. VLESS and VMess are the only protocols with
+// native multiplexing.
+func withNativeMux(settings interface{}, mux parser.MuxConfig) interface{} {
+	concurrency := mux.Concurrency
+	if concurrency <= 0 {
+		concurrency = 128
+	}
+	multiplex := &parser.MultiplexSettings{
+		MaxInnerConns:     concurrency,
+		XudpMaxInnerConns: concurrency,
+		XudpProxyUDP443:   "reject",
+	}
+	switch s := settings.(type) {
+	case parser.VlessSettings:
+		if s.Multiplex == nil {
+			s.Multiplex = multiplex
+		}
+		return s
+	case parser.VMessSettings:
+		if s.Multiplex == nil {
+			s.Multiplex = multiplex
+		}
+		return s
+	default:
+		return settings
+	}
 }
 
 func toStreamSettings(stream *parser.StreamSetting, opts Options) *StreamSettings {

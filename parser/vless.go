@@ -66,17 +66,13 @@ func ParseVLESS(rawURL string) (*OutboundConfig, error) {
 		encryption = "none"
 	}
 
-	settings := VnextSettings{
-		Vnext: []Vnext{{
-			Address: host,
-			Port:    port,
-			Users: []User{{
-				Id:         uuid,
-				Encryption: encryption,
-				Flow:       flow,
-				Level:      8,
-			}},
-		}},
+	settings := VlessSettings{
+		Address:    host,
+		Port:       port,
+		Id:         uuid,
+		Flow:       flow,
+		Encryption: encryption,
+		Level:      8,
 	}
 
 	return newOutbound("vless", settings, stream), nil

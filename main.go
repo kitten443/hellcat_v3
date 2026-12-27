@@ -22,7 +22,7 @@ import (
 
 // version is overwritten at build time:
 //
-//	go build -ldflags "-X main.version=v3.2.1"
+//	go build -ldflags "-X main.version=v3.3.0"
 var version = "dev"
 
 const (
@@ -45,7 +45,7 @@ func main() {
 	stealth := flag.Bool("stealth", false, "Use low-volume page requests instead of large downloads")
 	customTarget := flag.String("target", "", "Custom download URL (overrides built-in targets)")
 	fakelogin := flag.Bool("fakelogin", false, "Rotate UUID/password after every 1000 requests")
-	cpuTarget := flag.Int("cpu", 0, "CPU usage target % (0 = auto, -1 = disable CPU throttling)")
+	cpuTarget := flag.Int("cpu", 0, "CPU usage target % (0 = auto 80/95, -1 = disable CPU throttling)")
 	maxInFlight := flag.Int("inflight", 0, "Maximum concurrent requests (0 = 10000)")
 	legacyInsecure := flag.Bool("legacy-insecure", false, "Emit tlsSettings.allowInsecure (older Xray only)")
 	verbose := flag.Bool("verbose", false, "Print Xray process output to stderr")

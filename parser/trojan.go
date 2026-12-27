@@ -50,12 +50,10 @@ func ParseTrojan(rawURL string) (*OutboundConfig, error) {
 		return nil, fmt.Errorf("Trojan: %w", err)
 	}
 
-	settings := ServerSettings{
-		Servers: []ServerEntry{{
-			Address:  host,
-			Port:     port,
-			Password: password,
-		}},
+	settings := TrojanSettings{
+		Address:  host,
+		Port:     port,
+		Password: password,
 	}
 	return newOutbound("trojan", settings, stream), nil
 }

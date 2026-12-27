@@ -70,8 +70,15 @@ process tree, clean shutdown, systemd support and predictable resource use.
 - **Server-friendly runtime:** per-run temp directory, stale-file cleanup,
   captured Xray diagnostics, parent-death signal, file-descriptor warning,
   graceful shutdown and a systemd unit.
+- **Throughput:** persistent HTTP keep-alive, 64 KiB transport/discard buffers
+  and no artificial sleep between requests. The worker loop is limited only by
+  `--cpu`, `--inflight`, and the proxies themselves.
+- **Live statistics:** response bodies are counted while they stream in, so
+  long downloads appear in the speed line immediately instead of only after
+  they finish.
 - **Safe credential handling:** `--fakelogin` rotates credentials on a private
-  deep copy of the config; the loaded links are never modified in place.
+  deep copy of the config; the loaded links are never modified in place, and
+  rotation starts after the first 1000 operations rather than at launch.
 
 ---
 
@@ -81,7 +88,7 @@ process tree, clean shutdown, systemd support and predictable resource use.
 |-----------|-------------|
 | OS | Linux (x86_64, arm64 and 32-bit ARM are handled by the installer) |
 | Go | 1.22 or newer (build only) |
-| Xray | current release (XDRIVE needs 26.10.17+, MASQUE needs a 26.x build with CONNECT-IP; tested with 26.11.9; see [compatibility](#xray-compatibility)) |
+| Xray | current release (XDRIVE needs 26.10.17+, MASQUE needs a 26.x build with CONNECT-IP; tested with 26.11.9 and 26.12.22; see [compatibility](#xray-compatibility)) |
 | Privileges | none for a user-local install; root/sudo for `/usr/local` and systemd |
 
 The installer downloads Go and Xray if they are missing. You only need `curl`
@@ -248,7 +255,7 @@ hellcat --url 'masque://USER:PASS@example.com:443?alpn=h3&sni=example.com&remote
 | `--target` | — | Custom `http(s)` URL used for every request instead of the built-in target lists. |
 | `--stealth` | `false` | Request normal web pages with a 20s timeout instead of large downloads (40s). |
 | `--insane` | `false` | Double the worker count and use burst size 6 instead of 3. |
-| `--cpu` | `0` | CPU target: `0` auto (70%, 85% in insane mode), `-1` disable throttling, or a positive percentage. |
+| `--cpu` | `0` | CPU target: `0` auto (80%, 95% in insane mode), `-1` disable throttling, or a positive percentage. |
 | `--inflight` | `10000` | Maximum concurrent HTTP requests (hard cap `100000`). |
 | `--fakelogin` | `false` | After every 1000 requests per instance, rotate credentials and restart that Xray process. |
 | `--legacy-insecure` | `false` | Emit `tlsSettings.allowInsecure`. Use **only** with older Xray. |
@@ -300,6 +307,12 @@ hellcat --url 'vless://uuid@www.google.com:443?type=xdrive&security=tls&encrypti
 ```bash
 hellcat --url 'masque://user:pass@example.com:443?alpn=h3&sni=example.com' \
         --instances 10 --threads 200 --duration 300
+```
+
+**Maximum intensity (no CPU throttling)**
+
+```bash
+hellcat --list links.txt --insane --cpu -1 --threads 400 --inflight 20000
 ```
 
 **Old Xray binary that still accepts `allowInsecure`**
@@ -365,8 +378,9 @@ Rules of thumb:
 - Each in-flight request uses several sockets (worker ↔ local SOCKS, Xray
   outbound, target). Keep `LimitNOFILE` comfortably above
   `2 × inflight + instances × 32`.
-- `--cpu` throttles between request bursts, not inside a transfer. On a busy
-  server, lower `--threads`/`--inflight` or use systemd `CPUQuota`.
+- `--cpu` throttles between request bursts, not inside a transfer. The automatic
+  target is 80% (95% in `--insane`). On a busy server, lower
+  `--threads`/`--inflight`, use a lower `--cpu`, or set systemd `CPUQuota`.
 - Prefer `--stealth` when you need modest traffic. Prefer the default heavy
   mode when you need to saturate bandwidth.
 - Use `--target` to select a fast, well-connected download endpoint in the
@@ -384,6 +398,12 @@ recommended value.
 
 HellCat targets current Xray-core and adapts to protocol changes:
 
+- **Xray 26.12.22 changed the outbound schema.** VLESS, VMess, Shadowsocks and
+  Trojan now use flat `settings`; the legacy `vnext` and `servers` wrappers were
+  removed. VLESS/VMess multiplexing moved into `settings.multiplex`; the
+  top-level `mux` object is ignored. HellCat emits flat settings and selects
+  the mux location from the installed Xray version, so both 26.11.9 and
+  26.12.22 work.
 - **Current Xray releases removed `tlsSettings.allowInsecure` (2026).** Use links with `pcs`
   (certificate SHA-256 pin) or `vcn` (verify by name), or pass
   `--legacy-insecure` only when running an older Xray binary.

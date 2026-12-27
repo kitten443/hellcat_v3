@@ -137,15 +137,10 @@ func parseVMessJSON(payload string) (*OutboundConfig, error) {
 	}
 
 	settings := VMessSettings{
-		Vnext: []VMessVnext{{
-			Address: host,
-			Port:    port,
-			Users: []VMessUser{{
-				Id:       uuid,
-				AlterId:  int(v.Aid),
-				Security: security,
-			}},
-		}},
+		Address:  host,
+		Port:     port,
+		Id:       uuid,
+		Security: security,
 	}
 
 	return newOutbound("vmess", settings, stream), nil
@@ -201,15 +196,10 @@ func parseVMessURI(rawURL string) (*OutboundConfig, error) {
 	}
 
 	settings := VMessSettings{
-		Vnext: []VMessVnext{{
-			Address: host,
-			Port:    port,
-			Users: []VMessUser{{
-				Id:       uuid,
-				AlterId:  0,
-				Security: security,
-			}},
-		}},
+		Address:  host,
+		Port:     port,
+		Id:       uuid,
+		Security: security,
 	}
 
 	return newOutbound("vmess", settings, stream), nil

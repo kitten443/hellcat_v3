@@ -31,11 +31,8 @@ import (
 const (
 	defaultBurstSize   = 3
 	insaneBurstSize    = 6
-	defaultCPULimit    = 70
-	insaneCPULimit     = 85
-	workerBaseSleep    = 50 * time.Millisecond
-	workerInsaneSleep  = 20 * time.Millisecond
-	workerJitter       = 50 * time.Millisecond
+	defaultCPULimit    = 80
+	insaneCPULimit     = 95
 	httpTimeout        = 40 * time.Second
 	stealthTimeout     = 20 * time.Second
 	errorSleepBase     = 200 * time.Millisecond
@@ -47,7 +44,7 @@ const (
 	workerDrainTimeout = 15 * time.Second
 	defaultMaxInFlight = 10_000
 	hardMaxInFlight    = 100_000
-	discardBufferSize  = 16 * 1024
+	discardBufferSize  = 64 * 1024
 )
 
 var (
@@ -232,6 +229,7 @@ type Stressor struct {
 	cpuTarget      int
 	maxInFlight    int
 	legacyInsecure bool
+	legacyMux      bool
 	verbose        bool
 
 	instances   []*XrayInstance
@@ -335,24 +333,17 @@ func generatePassword(length int) string {
 
 func mutateCredentials(cfg *parser.OutboundConfig) {
 	switch s := cfg.Settings.(type) {
-	case parser.VnextSettings:
-		for i := range s.Vnext {
-			for j := range s.Vnext[i].Users {
-				s.Vnext[i].Users[j].Id = generateUUID()
-			}
-		}
+	case parser.VlessSettings:
+		s.Id = generateUUID()
 		cfg.Settings = s
 	case parser.VMessSettings:
-		for i := range s.Vnext {
-			for j := range s.Vnext[i].Users {
-				s.Vnext[i].Users[j].Id = generateUUID()
-			}
-		}
+		s.Id = generateUUID()
 		cfg.Settings = s
-	case parser.ServerSettings:
-		for i := range s.Servers {
-			s.Servers[i].Password = generatePassword(16)
-		}
+	case parser.ShadowsocksSettings:
+		s.Password = generatePassword(16)
+		cfg.Settings = s
+	case parser.TrojanSettings:
+		s.Password = generatePassword(16)
 		cfg.Settings = s
 	case parser.HysteriaClientSettings:
 		if cfg.StreamSetting != nil && cfg.StreamSetting.HysteriaSettings != nil {
@@ -408,6 +399,52 @@ func xrayVersion(ctx context.Context, path string) string {
 		return "xray (version unknown)"
 	}
 	return line
+}
+
+// needsLegacyMux reports whether the installed Xray expects the top-level
+// "mux" object. Xray 26.12.22 moved multiplexing into settings.multiplex and
+// ignores the legacy field. Unknown versions keep the legacy layout, which
+// still works on newer builds (with a warning) and is required for XDRIVE on
+// older ones.
+func needsLegacyMux(versionLine string) bool {
+	fields := strings.Fields(versionLine)
+	for i, field := range fields {
+		if !strings.EqualFold(field, "xray") || i+1 >= len(fields) {
+			continue
+		}
+		parts := strings.Split(strings.Trim(fields[i+1], ",()"), ".")
+		if len(parts) < 2 {
+			return true
+		}
+		major, okMajor := leadingInt(parts[0])
+		minor, okMinor := leadingInt(parts[1])
+		if !okMajor || !okMinor {
+			return true
+		}
+		patch := 0
+		if len(parts) > 2 {
+			patch, _ = leadingInt(parts[2])
+		}
+		if major != 26 {
+			return major < 26
+		}
+		return minor < 12 || (minor == 12 && patch < 22)
+	}
+	return true
+}
+
+// leadingInt parses the leading decimal digits of s, ignoring a version
+// suffix such as "-beta".
+func leadingInt(s string) (int, bool) {
+	end := 0
+	for end < len(s) && s[end] >= '0' && s[end] <= '9' {
+		end++
+	}
+	if end == 0 || end > 9 {
+		return 0, false
+	}
+	value, err := strconv.Atoi(s[:end])
+	return value, err == nil
 }
 
 // Run starts Xray instances and workers, then blocks until the context is
@@ -468,7 +505,9 @@ func Run(parentCtx context.Context, cfgs []*parser.OutboundConfig, opts Options)
 		return fmt.Errorf("'xray' binary not found in PATH: %w", err)
 	}
 	s.xrayPath = xrayPath
-	log.Printf("[hellcat] 🧩 %s", xrayVersion(s.ctx, xrayPath))
+	versionLine := xrayVersion(s.ctx, xrayPath)
+	s.legacyMux = needsLegacyMux(versionLine)
+	log.Printf("[hellcat] 🧩 %s", versionLine)
 
 	s.configDir, err = config.NewTempDir()
 	if err != nil {
@@ -575,12 +614,10 @@ func (s *Stressor) startInstance(index int) (*XrayInstance, error) {
 	if cfg == nil {
 		return nil, fmt.Errorf("empty proxy config")
 	}
-	if s.fakeLogin {
-		mutateCredentials(cfg)
-	}
 
 	confPath, cleanup, err := config.GenerateWithPort(cfg, port, s.configDir, config.Options{
 		LegacyAllowInsecure: s.legacyInsecure,
+		LegacyMux:           s.legacyMux,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("config generation: %w", err)
@@ -652,6 +689,7 @@ func (s *Stressor) restartInstance(instance *XrayInstance) {
 	mutateCredentials(instance.Cfg)
 	confPath, cleanup, err := config.GenerateWithPort(instance.Cfg, port, s.configDir, config.Options{
 		LegacyAllowInsecure: s.legacyInsecure,
+		LegacyMux:           s.legacyMux,
 	})
 	if err != nil {
 		log.Printf("[hellcat] ❌ Failed to generate config for restart on port %d: %v", port, err)
@@ -773,12 +811,14 @@ func (s *Stressor) newClient(instance *XrayInstance) *http.Client {
 		ForceAttemptHTTP2:     false,
 		DisableKeepAlives:     false,
 		DisableCompression:    false,
-		MaxIdleConns:          128,
-		MaxIdleConnsPerHost:   32,
+		MaxIdleConns:          2048,
+		MaxIdleConnsPerHost:   512,
 		IdleConnTimeout:       90 * time.Second,
 		TLSHandshakeTimeout:   10 * time.Second,
 		ResponseHeaderTimeout: 15 * time.Second,
 		ExpectContinueTimeout: time.Second,
+		ReadBufferSize:        64 * 1024,
+		WriteBufferSize:       64 * 1024,
 	}
 	return &http.Client{Transport: transport}
 }
@@ -836,14 +876,6 @@ func (s *Stressor) worker(instance *XrayInstance, client *http.Client, rng *math
 				s.backoff(rng)
 			}
 		}
-
-		baseSleep := workerBaseSleep
-		if s.insaneMode {
-			baseSleep = workerInsaneSleep
-		}
-		if !sleepCtx(s.ctx, baseSleep+time.Duration(rng.Int64N(int64(workerJitter)))) {
-			return
-		}
 	}
 }
 
@@ -890,7 +922,6 @@ func (s *Stressor) doRequest(instance *XrayInstance, client *http.Client, rng *m
 	req.Header.Set("User-Agent", userAgents[rng.IntN(len(userAgents))])
 	if heavy {
 		req.Header.Set("Accept-Encoding", "identity")
-		req.Close = true
 	} else {
 		req.Header.Set("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8")
 	}
@@ -910,9 +941,7 @@ func (s *Stressor) doRequest(instance *XrayInstance, client *http.Client, rng *m
 		return false
 	}
 
-	n, err := discardBody(resp.Body)
-	atomic.AddUint64(&s.bytesDown, uint64(n))
-	atomic.AddUint64(&s.bytesTotal, uint64(n))
+	_, err = s.discardBody(resp.Body)
 	if err != nil {
 		atomic.AddUint64(&s.errors, 1)
 	} else {
@@ -922,7 +951,7 @@ func (s *Stressor) doRequest(instance *XrayInstance, client *http.Client, rng *m
 	return err == nil
 }
 
-func discardBody(reader io.Reader) (int64, error) {
+func (s *Stressor) discardBody(reader io.Reader) (int64, error) {
 	bufferPtr := discardPool.Get().(*[]byte)
 	defer discardPool.Put(bufferPtr)
 	buffer := *bufferPtr
@@ -930,7 +959,13 @@ func discardBody(reader io.Reader) (int64, error) {
 	var total int64
 	for {
 		n, err := reader.Read(buffer)
-		total += int64(n)
+		if n > 0 {
+			// Count as the body streams in so long downloads appear in the live
+			// speed statistics instead of only after they finish.
+			atomic.AddUint64(&s.bytesDown, uint64(n))
+			atomic.AddUint64(&s.bytesTotal, uint64(n))
+			total += int64(n)
+		}
 		if err != nil {
 			if errors.Is(err, io.EOF) {
 				return total, nil

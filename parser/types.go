@@ -14,6 +14,9 @@ type OutboundConfig struct {
 	StreamSetting *StreamSetting `json:"streamSettings,omitempty"`
 }
 
+// MuxConfig is the legacy top-level mux object. Xray 26.12.22 reads the native
+// mux from settings.multiplex instead; config generation chooses the right
+// location based on the installed Xray version.
 type MuxConfig struct {
 	Enabled     bool `json:"enabled"`
 	Concurrency int  `json:"concurrency"`
@@ -177,48 +180,54 @@ type HappyEyeballs struct {
 	TryDelayMs       int  `json:"tryDelayMs"`
 }
 
-type VnextSettings struct {
-	Vnext []Vnext `json:"vnext"`
+// VlessSettings is the flat VLESS outbound object used by current Xray. Xray
+// 26.12 removed the legacy "vnext" wrapper, so the parser always emits this
+// form. Multiplex is the native VLESS multiplexer introduced in 26.12.
+type VlessSettings struct {
+	Address    string             `json:"address"`
+	Port       int                `json:"port"`
+	Id         string             `json:"id"`
+	Flow       string             `json:"flow,omitempty"`
+	Encryption string             `json:"encryption,omitempty"`
+	Level      int                `json:"level"`
+	Multiplex  *MultiplexSettings `json:"multiplex,omitempty"`
 }
 
-type Vnext struct {
-	Address string `json:"address"`
-	Port    int    `json:"port"`
-	Users   []User `json:"users"`
-}
-
-type User struct {
-	Id         string `json:"id"`
-	Encryption string `json:"encryption"`
-	Flow       string `json:"flow,omitempty"`
-	Level      int    `json:"level"`
-}
-
+// VMessSettings is the flat VMess outbound object used by current Xray.
+// VMess AEAD has no alterId anymore.
 type VMessSettings struct {
-	Vnext []VMessVnext `json:"vnext"`
+	Address   string             `json:"address"`
+	Port      int                `json:"port"`
+	Id        string             `json:"id"`
+	Security  string             `json:"security,omitempty"`
+	Level     int                `json:"level,omitempty"`
+	Multiplex *MultiplexSettings `json:"multiplex,omitempty"`
 }
 
-type VMessVnext struct {
-	Address string      `json:"address"`
-	Port    int         `json:"port"`
-	Users   []VMessUser `json:"users"`
+// MultiplexSettings is Xray's native VLESS/VMess multiplexer configuration.
+// Current Xray reads it from "settings.multiplex"; the top-level "mux" object
+// is ignored since 26.12.22.
+type MultiplexSettings struct {
+	MaxInnerConns     int    `json:"maxInnerConns,omitempty"`
+	XudpMaxInnerConns int    `json:"xudpMaxInnerConns,omitempty"`
+	XudpProxyUDP443   string `json:"xudpProxyUDP443,omitempty"`
+	MaxReuseTimes     int    `json:"maxReuseTimes,omitempty"`
+	XudpMaxReuseTimes int    `json:"xudpMaxReuseTimes,omitempty"`
 }
 
-type VMessUser struct {
-	Id       string `json:"id"`
-	AlterId  int    `json:"alterId"`
-	Security string `json:"security"`
-}
-
-// ServerSettings is used by shadowsocks and trojan outbounds. Xray still
-// accepts the legacy `servers` array on every supported version.
-type ServerSettings struct {
-	Servers []ServerEntry `json:"servers"`
-}
-
-type ServerEntry struct {
+// ShadowsocksSettings is Xray's flat Shadowsocks outbound object. Current Xray
+// removed the legacy "servers" wrapper.
+type ShadowsocksSettings struct {
 	Address  string `json:"address"`
 	Port     int    `json:"port"`
-	Method   string `json:"method,omitempty"`
-	Password string `json:"password,omitempty"`
+	Method   string `json:"method"`
+	Password string `json:"password"`
+}
+
+// TrojanSettings is Xray's flat Trojan outbound object. Current Xray removed
+// the legacy "servers" wrapper.
+type TrojanSettings struct {
+	Address  string `json:"address"`
+	Port     int    `json:"port"`
+	Password string `json:"password"`
 }

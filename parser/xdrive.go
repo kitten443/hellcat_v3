@@ -53,21 +53,24 @@ func parseVLESSXdrive(q url.Values, params streamParams, host string, port int, 
 		return nil, fmt.Errorf("VLESS: %w", err)
 	}
 
-	settings := VnextSettings{
-		Vnext: []Vnext{{
-			Address: host,
-			Port:    port,
-			Users: []User{{
-				Id:         uuid,
-				Encryption: encryption,
-				Level:      8,
-			}},
-		}},
+	// 26.12 moved multiplexing into the outbound settings. Keep the legacy
+	// top-level mux as well: Xray 26.11 and older still require it for XDRIVE,
+	// while 26.12 ignores it and uses settings.multiplex.
+	multiplex := &MultiplexSettings{
+		MaxInnerConns:     128,
+		XudpMaxInnerConns: 128,
+		XudpProxyUDP443:   "reject",
+	}
+	settings := VlessSettings{
+		Address:    host,
+		Port:       port,
+		Id:         uuid,
+		Encryption: encryption,
+		Level:      8,
+		Multiplex:  multiplex,
 	}
 
 	out := newOutbound("vless", settings, stream)
-	// Xray refuses XDRIVE without Mux.Cool. Values below 128 are clamped to
-	// 128 by Xray, so emit the effective value explicitly.
 	out.Mux = MuxConfig{Enabled: true, Concurrency: 128}
 	return out, nil
 }

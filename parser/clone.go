@@ -15,25 +15,19 @@ func Clone(cfg *OutboundConfig) *OutboundConfig {
 
 func cloneSettings(settings interface{}) interface{} {
 	switch s := settings.(type) {
-	case VnextSettings:
+	case VlessSettings:
 		cp := s
-		cp.Vnext = make([]Vnext, len(s.Vnext))
-		for i, v := range s.Vnext {
-			cp.Vnext[i] = v
-			cp.Vnext[i].Users = append([]User(nil), v.Users...)
+		if s.Multiplex != nil {
+			multiplex := *s.Multiplex
+			cp.Multiplex = &multiplex
 		}
 		return cp
 	case VMessSettings:
 		cp := s
-		cp.Vnext = make([]VMessVnext, len(s.Vnext))
-		for i, v := range s.Vnext {
-			cp.Vnext[i] = v
-			cp.Vnext[i].Users = append([]VMessUser(nil), v.Users...)
+		if s.Multiplex != nil {
+			multiplex := *s.Multiplex
+			cp.Multiplex = &multiplex
 		}
-		return cp
-	case ServerSettings:
-		cp := s
-		cp.Servers = append([]ServerEntry(nil), s.Servers...)
 		return cp
 	default:
 		return settings
